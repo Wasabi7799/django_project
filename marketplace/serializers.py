@@ -8,7 +8,7 @@ from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from rest_framework import serializers
 
-from .models import Listing, UserProfile
+from .models import Category, District, Listing, UserProfile
 
 CATALOG = json.loads(Path(__file__).with_name('catalog.json').read_text(encoding='utf-8'))
 User = get_user_model()
@@ -21,6 +21,9 @@ def user_data(user):
 
 
 class ListingSerializer(serializers.ModelSerializer):
+    category = serializers.CharField(max_length=100)
+    sub = serializers.CharField(source='subcategory', max_length=100)
+    district = serializers.CharField(max_length=60)
     id = serializers.CharField(read_only=True)
     seller = serializers.SerializerMethodField()
     created = serializers.DateTimeField(source='created_at', format='%Y-%m-%d', read_only=True)
@@ -35,6 +38,14 @@ class ListingSerializer(serializers.ModelSerializer):
 
     def get_seller(self, obj):
         return {'id': obj.seller_id, 'display_name': user_data(obj.seller)['display_name']}
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data.update(category=instance.category.slug, sub=instance.subcategory.slug,
+                    district=instance.district.name_zh, price=int(instance.price) if instance.price is not None else None)
+        if not data.get('cover_image'):
+            data['cover_image'] = instance.image_url or None
+        return data
 
     def get_is_favorited(self, obj):
         user = self.context['request'].user
@@ -75,9 +86,19 @@ class ListingSerializer(serializers.ModelSerializer):
             return attrs.get(key, getattr(self.instance, key, default))
         if current('status', 'active') not in {'active', 'draft'}:
             raise serializers.ValidationError({'status': 'Use the mark_sold action to mark sold.'})
-        if not any(row['parent_slug'] == current('category') and row['slug'] == current('sub') for row in CATALOG['categories']):
+        category = current('category')
+        sub = current('subcategory')
+        district = current('district')
+        category_slug = category.slug if isinstance(category, Category) else category
+        sub_slug = sub.slug if isinstance(sub, Category) else sub
+        try:
+            attrs['category'] = Category.objects.get(parent__isnull=True, slug=category_slug)
+            attrs['subcategory'] = Category.objects.get(parent=attrs['category'], slug=sub_slug)
+        except (Category.DoesNotExist, Category.MultipleObjectsReturned):
             raise serializers.ValidationError({'sub': 'Unknown category/subcategory pair.'})
-        if current('district') not in CATALOG['districts']:
+        try:
+            attrs['district'] = district if isinstance(district, District) else District.objects.get(name_zh=district)
+        except District.DoesNotExist:
             raise serializers.ValidationError({'district': 'Unknown district.'})
         if current('contact_method', 'message') not in {'message', 'email'}:
             raise serializers.ValidationError({'contact_method': 'Unknown contact method.'})

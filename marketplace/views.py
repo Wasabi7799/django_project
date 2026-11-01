@@ -103,7 +103,7 @@ class ListingViewSet(viewsets.ModelViewSet):
         return [AllowAny()] if self.action in {'list', 'retrieve'} else [IsAuthenticated()]
 
     def get_queryset(self):
-        qs = Listing.objects.select_related('seller')
+        qs = Listing.objects.select_related('seller', 'category', 'subcategory', 'district')
         if self.action == 'mine':
             return qs.filter(seller=self.request.user)
         if self.action in {'update', 'partial_update', 'destroy', 'mark_sold'}:
@@ -112,10 +112,10 @@ class ListingViewSet(viewsets.ModelViewSet):
             return qs.filter(Q(status__in=['active', 'sold']) | Q(seller_id=self.request.user.pk))
         qs = qs.filter(status__in=['active', 'sold'])
         p = self.request.query_params
-        for field in ['category', 'sub']:
-            if p.get(field): qs = qs.filter(**{field: p[field]})
+        for field, lookup in [('category', 'category__slug'), ('sub', 'subcategory__slug')]:
+            if p.get(field): qs = qs.filter(**{lookup: p[field]})
         if p.get('q'): qs = qs.filter(Q(title__icontains=p['q'][:100]) | Q(description__icontains=p['q'][:100]))
-        if p.get('district'): qs = qs.filter(district__in=p['district'].split(','))
+        if p.get('district'): qs = qs.filter(district__name_zh__in=p['district'].split(','))
         for name, lookup in [('low', 'price__gte'), ('high', 'price__lte')]:
             value = p.get(name) or p.get('min_price' if name == 'low' else 'max_price')
             if value is not None:

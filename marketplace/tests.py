@@ -10,10 +10,16 @@ class MarketplaceFlowTests(TestCase):
     def setUp(self):
         self.client = APIClient()
         self.password = 'IndependentTest4826!'
+        from .models import Category, District
+        parent, _ = Category.objects.get_or_create(parent=None, slug='housing', defaults={'name_en':'housing','name_zh':'住居'})
+        Category.objects.get_or_create(parent=parent, slug='apts-housing', defaults={'name_en':'apartments','name_zh':'公寓出租'})
+        District.objects.get_or_create(name_zh='大安區', defaults={'name_en':'Daan'})
 
     def account(self, email):
         response = self.client.post('/api/auth/register/', {'email':email, 'password':self.password, 'display_name':'Test'}, format='json')
         self.assertEqual(response.status_code, 201, response.data)
+        from .models import UserProfile
+        self.assertIsNotNone(UserProfile.objects.get(user_id=response.data['user']['id']).created_at)
         return response.data
 
     def auth(self, data): self.client.credentials(HTTP_AUTHORIZATION='Bearer '+data['access'])

@@ -55,6 +55,48 @@ API_BASE_URL = "https://django-project-d7kr.onrender.com/api"
 
 ## 目前限制
 
+### 其他資料表與管理介面刪除帳號修正
+
+唯讀比對目前 DATABASE_URL 指向的 PostgreSQL 後，確認貼文資料表已採 Category/District
+外鍵，舊程式模型卻使用 category/sub/district 文字欄位，並漏掉 image_url、使用錯誤價格型別。
+模型、序列化與篩選現已恢復為既有外鍵結構；API 對外仍使用相同的分類 slug、地區文字和整數價格。
+
+部署本次全部後端檔案後執行：
+
+```sh
+python manage.py migrate marketplace
+python manage.py audit_schema
+```
+
+0003_adopt_existing_relations 僅驗證必要欄位與外鍵並同步 Django 遷移狀態，沒有資料轉換或建表操作。
+若檢查不符會停止，不可使用 --fake 繞過。這是針對現有 normalized PostgreSQL 的接管遷移，
+不適用於從空資料庫依 0001 建立的舊文字版結構；該情況需另行規劃並核准轉換／新建方案。
+
+目前測試指令（直接在獨立 SQLite 建立最終模型，不執行正式資料庫接管）：
+
+```sh
+python manage.py test marketplace.tests marketplace.test_schema config.test_logging --settings=config.schema_test_settings
+```
+
+包含管理介面使用者刪除確認頁及 POST 刪除、所有業務關聯的 cascade/set-null 檢查。
+正式 PostgreSQL 僅唯讀檢查，沒有刪除正式使用者或套用 0003。三張 auth 權限中介表的 bigint
+主鍵比 Django 模型較寬，保留原型別；此項列於 compatible_type_differences，不進行縮窄。
+
+### 註冊 created_at 相容修正
+
+若日誌顯示 `marketplace_userprofile.created_at` 的 `NotNullViolation`，部署包含
+`UserProfile.created_at` 模型欄位和 `0002_userprofile_created_at.py` 的版本後執行：
+
+```sh
+python manage.py migrate marketplace
+python manage.py showmigrations marketplace
+```
+
+應看到 `[X] 0002_userprofile_created_at`。該遷移先檢查欄位是否存在；存在時保留資料，
+不存在時才新增並補值。不需刪表、清空帳號、修改已套用的 0001 或使用 `--fake`。
+反向遷移刻意保留資料庫欄位，避免刪除歷史時間。此次修正僅在隔離 SQLite 上驗證，
+尚未代為對正式 PostgreSQL 執行遷移或註冊測試。
+
 - 單張封面上限 5MB，後端驗證影像內容並重新編碼。Render 的本機 media 不保證跨部署保留；正式上傳需持久磁碟或物件儲存。DEBUG=False 時需額外提供 media 服務。
 - 註冊、登入可用；Email 驗證與忘記密碼尚待郵件服務設定。前端不宣稱已寄驗證信。
 - 本次沒有推送 GitHub、部署 Render 或對正式 PostgreSQL 套用遷移；上線需要部署上述成果。

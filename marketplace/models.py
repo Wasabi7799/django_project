@@ -1,33 +1,54 @@
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 
 class UserProfile(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='profile')
     display_name = models.CharField(max_length=60)
     email_notifications = models.BooleanField(default=True)
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+
+
+class Category(models.Model):
+    slug = models.SlugField(max_length=100)
+    name_en = models.CharField(max_length=120)
+    name_zh = models.CharField(max_length=120)
+    icon = models.CharField(max_length=16, blank=True)
+    sort_order = models.IntegerField(default=0)
+    parent = models.ForeignKey('self', null=True, blank=True, on_delete=models.CASCADE)
+
+    class Meta:
+        unique_together = [('parent', 'slug')]
+
+
+class District(models.Model):
+    name_zh = models.CharField(max_length=60, unique=True)
+    name_en = models.CharField(max_length=60)
+    sort_order = models.IntegerField(default=0)
 
 
 class Listing(models.Model):
     seller = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
-    category = models.SlugField()
-    sub = models.SlugField()
+    category = models.ForeignKey(Category, on_delete=models.PROTECT, related_name='listings')
+    subcategory = models.ForeignKey(Category, on_delete=models.PROTECT, related_name='subcategory_listings')
     title = models.CharField(max_length=80)
     description = models.TextField(max_length=400)
-    price = models.PositiveIntegerField(null=True, blank=True)
+    price = models.DecimalField(max_digits=12, decimal_places=0, null=True, blank=True)
     negotiable = models.BooleanField(default=False)
-    district = models.CharField(max_length=60)
+    district = models.ForeignKey(District, on_delete=models.PROTECT)
     status = models.CharField(max_length=16, default='active')
     contact_method = models.CharField(max_length=16, default='message')
     show_email = models.BooleanField(default=False)
     cover_image = models.FileField(upload_to='listings/', null=True, blank=True)
+    image_url = models.URLField(max_length=500, blank=True, default='')
     views = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ['-created_at', '-id']
-        indexes = [models.Index(fields=['category', 'sub', 'status'])]
+        indexes = [models.Index(fields=['category', 'subcategory', 'status'])]
 
 
 class Favorite(models.Model):
