@@ -216,3 +216,23 @@ EMAIL_BACKEND = os.getenv(
     'django.core.mail.backends.console.EmailBackend',
 )
 DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'CL Taipei <no-reply@cltaipei.local>')
+
+# django.request receives unhandled API exceptions even when DEBUG=False.
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {'request_error': {'()': 'config.logging.RequestErrorFormatter'}},
+    'handlers': {
+        'request_console': {
+            'class': 'logging.StreamHandler',
+            'stream': 'ext://sys.stderr',
+            'formatter': 'request_error',
+            'level': 'ERROR',
+        },
+    },
+    'loggers': {
+        'django.request': {
+            'handlers': ['request_console'], 'level': 'ERROR', 'propagate': False,
+        },
+    },
+}
