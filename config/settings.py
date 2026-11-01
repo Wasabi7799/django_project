@@ -39,6 +39,10 @@ ALLOWED_HOSTS = [
     ).split(',')
     if host.strip()
 ]
+# Render 部署時自動加入 .onrender.com 萬用允許
+if os.getenv('RENDER'):
+    ALLOWED_HOSTS += ['.onrender.com']
+
 
 
 # Application definition
