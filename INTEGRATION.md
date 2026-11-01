@@ -55,6 +55,20 @@ API_BASE_URL = "https://django-project-d7kr.onrender.com/api"
 
 ## 目前限制
 
+### 刊登或草稿回傳 400：初始化參考選項
+
+Category/District 資料表結構存在不代表裡面已有選項。若前端可選分類但後端拒絕，執行：
+
+```sh
+python manage.py seed_catalog
+python manage.py seed_catalog --apply
+```
+
+第一個命令只預覽缺少筆數；第二個在交易中新增缺少的主分類、子分類與地區，不覆寫既有
+名稱或 ID，也不建立貼文／帳號。可重複執行，完成後 missing_after 各項應為 0。
+若 Render 與本機 DATABASE_URL 不同，請在 Render Shell 對該環境執行。
+前端 app.py 現會翻譯分類、地區、標題、描述、圖片等欄位錯誤，不再只顯示通用 HTTP 400。
+
 ### 其他資料表與管理介面刪除帳號修正
 
 唯讀比對目前 DATABASE_URL 指向的 PostgreSQL 後，確認貼文資料表已採 Category/District
