@@ -17,8 +17,8 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from announcements.models import Announcement
-from .models import Listing, Favorite, Message, Notification, Report, BrowsingHistory, UserProfile
-from .serializers import CATALOG, ListingSerializer, user_data
+from .models import Listing, Favorite, Message, Notification, Report, BrowsingHistory, Feedback, UserProfile
+from .serializers import CATALOG, FeedbackSerializer, ListingSerializer, user_data
 
 
 def tokens(user):
@@ -221,6 +221,26 @@ class HistoryView(MeView):
     def delete(self, request):
         BrowsingHistory.objects.filter(user=request.user).delete()
         return Response(status=204)
+
+
+class FeedbackView(APIView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'feedback'
+
+    def get_permissions(self):
+        return [AllowAny()] if self.request.method == 'POST' else [IsAuthenticated()]
+
+    def post(self, request):
+        serializer = FeedbackSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        feedback = serializer.save(user=request.user if request.user.is_authenticated else None)
+        return Response(FeedbackSerializer(feedback).data, status=201)
+
+    def get(self, request):
+        rows = Feedback.objects.all()
+        if not request.user.is_staff:
+            rows = rows.filter(user=request.user)
+        return Response(FeedbackSerializer(rows[:100], many=True).data)
 
 
 class CatalogView(APIView):

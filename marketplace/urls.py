@@ -2,7 +2,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenRefreshView
 from .views import (AuthView, MeView, LogoutView, SettingsView, ListingViewSet,
-                    FavoriteView, MessageView, NotificationView, HistoryView, CatalogView)
+                    FavoriteView, MessageView, NotificationView, HistoryView, FeedbackView, CatalogView)
 
 router = DefaultRouter()
 router.register('listings', ListingViewSet, basename='listing')
@@ -17,6 +17,7 @@ urlpatterns = [
     path('notifications/read-all/', NotificationView.as_view()),
     path('notifications/<int:pk>/read/', NotificationView.as_view()),
     path('history/', HistoryView.as_view()), path('history/clear/', HistoryView.as_view()),
+    path('feedback/', FeedbackView.as_view()),
     path('categories/', CatalogView.as_view(), {'kind':'categories'}),
     path('districts/', CatalogView.as_view(), {'kind':'districts'}),
     path('announcements/', CatalogView.as_view(), {'kind':'announcements'}),

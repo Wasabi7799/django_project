@@ -131,6 +131,7 @@ REST_FRAMEWORK = {
         'anon': os.getenv('THROTTLE_ANON', '120/min'),
         'user': os.getenv('THROTTLE_USER', '600/min'),
         'auth': os.getenv('THROTTLE_AUTH', '10/min'),
+        'feedback': os.getenv('THROTTLE_FEEDBACK', '10/min'),
     },
 }
 

@@ -8,7 +8,7 @@ from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from rest_framework import serializers
 
-from .models import Category, District, Listing, UserProfile
+from .models import Category, District, Feedback, Listing, UserProfile
 
 CATALOG = json.loads(Path(__file__).with_name('catalog.json').read_text(encoding='utf-8'))
 User = get_user_model()
@@ -18,6 +18,14 @@ def user_data(user):
     profile, _ = UserProfile.objects.get_or_create(user=user, defaults={'display_name': user.first_name or user.username})
     return {'id': user.pk, 'email': user.email, 'display_name': profile.display_name,
             'email_notifications': profile.email_notifications, 'member_since': user.date_joined.year}
+
+
+class FeedbackSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Feedback
+        fields = ['id', 'name', 'student_id', 'group_number', 'feedback_type',
+                  'rating', 'content', 'status', 'created_at']
+        read_only_fields = ['id', 'status', 'created_at']
 
 
 class ListingSerializer(serializers.ModelSerializer):

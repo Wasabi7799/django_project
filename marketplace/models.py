@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
@@ -102,3 +103,37 @@ class BrowsingHistory(models.Model):
     class Meta:
         ordering = ['-viewed_at']
         constraints = [models.UniqueConstraint(fields=['user', 'listing'], name='unique_history')]
+
+
+class Feedback(models.Model):
+    class FeedbackType(models.TextChoices):
+        SUGGESTION = 'suggestion', 'Suggestion'
+        BUG = 'bug', 'Bug report'
+        EXPERIENCE = 'experience', 'User experience'
+        OTHER = 'other', 'Other'
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        REVIEWED = 'reviewed', 'Reviewed'
+        CLOSED = 'closed', 'Closed'
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    name = models.CharField(max_length=60)
+    student_id = models.CharField(max_length=20)
+    group_number = models.PositiveSmallIntegerField(
+        validators=[MinValueValidator(1), MaxValueValidator(99)]
+    )
+    feedback_type = models.CharField(max_length=16, choices=FeedbackType.choices)
+    rating = models.PositiveSmallIntegerField(
+        validators=[MinValueValidator(1), MaxValueValidator(10)]
+    )
+    content = models.TextField(max_length=1000)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        indexes = [
+            models.Index(fields=['user', 'created_at']),
+            models.Index(fields=['status', 'created_at']),
+        ]
