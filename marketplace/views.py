@@ -23,6 +23,8 @@ from .models import (Listing, Favorite, Message, Notification, Report,
 from .serializers import (CATALOG, FeedbackSerializer, ListingSerializer,
                           PageFeedbackSerializer, UIEventSerializer, user_data)
 
+MAX_PRICE_FILTER = 20_000_000
+
 
 def tokens(user):
     refresh = RefreshToken.for_user(user)
@@ -122,7 +124,7 @@ class ListingViewSet(viewsets.ModelViewSet):
         for name, lookup in [('low', 'price__gte'), ('high', 'price__lte')]:
             value = p.get(name) or p.get('min_price' if name == 'low' else 'max_price')
             if value is not None:
-                value = serializers.IntegerField(min_value=0, max_value=9999999).run_validation(value)
+                value = serializers.IntegerField(min_value=0, max_value=MAX_PRICE_FILTER).run_validation(value)
                 qs = qs.filter(**{lookup: value})
         ordering = p.get('ordering', '-created_at')
         return qs.order_by(ordering if ordering in {'price', '-price', 'created_at', '-created_at', 'views', '-views'} else '-created_at', '-id')

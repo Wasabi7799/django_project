@@ -102,10 +102,34 @@ class MarketplaceFlowTests(TestCase):
         state.update(access_token=registered['access'], refresh_token=registered['refresh'])
         created = call('POST','listings/',payload={'category':'housing','sub':'apts-housing','district':'大安區',
                      'title':'Frontend listing','description':'Created using frontend functions','price':12000})
-        self.assertIsNotNone(created)
+        self.assertIsNotNone(created, state.get('api_error'))
         rows = namespace['remote_listings'](category='housing')
         self.assertEqual(rows[0]['id'], created['id'])
         self.assertEqual(rows[0]['seller'], 'Frontend')
+        from django.contrib.auth import get_user_model
+        from .models import Category, District
+        seller = get_user_model().objects.get(email='frontend@example.com')
+        category = Category.objects.get(parent__isnull=True, slug='housing')
+        subcategory = Category.objects.get(parent=category, slug='apts-housing')
+        district = District.objects.get(name_zh='大安區')
+        at_ceiling = Listing.objects.create(
+            seller=seller, category=category, subcategory=subcategory, district=district,
+            title='At filter ceiling', description='Stored sample at the price ceiling',
+            price=20000000,
+        )
+        above_ceiling = Listing.objects.create(
+            seller=seller, category=category, subcategory=subcategory, district=district,
+            title='Above filter ceiling', description='Stored sample above the price ceiling',
+            price=20000001,
+        )
+        capped_rows = namespace['remote_listings'](category='housing', high=20000000)
+        self.assertEqual(
+            {row['id'] for row in capped_rows},
+            {created['id'], str(at_ceiling.id)},
+        )
+        below_rows = namespace['remote_listings'](category='housing', high=19999999)
+        self.assertEqual([row['id'] for row in below_rows], [created['id']])
+        self.assertNotIn(str(above_ceiling.id), {row['id'] for row in capped_rows})
         state['access_token'] = 'expired-token'
         previous_refresh = state['refresh_token']
         self.assertIsNotNone(call('GET','auth/me/'))
