@@ -142,3 +142,32 @@ class MarketplaceFlowTests(TestCase):
         payload={'category':'housing','sub':'apts-housing','district':'大安區','title':'Image test',
                  'description':'Invalid image upload', 'cover_image':SimpleUploadedFile('fake.jpg',b'not an image',content_type='image/jpeg')}
         self.assertEqual(self.client.post('/api/listings/',payload,format='multipart').status_code,400)
+
+    def test_valid_image_upload_is_saved_returned_and_served(self):
+        import io
+        from urllib.parse import urlsplit
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+
+        self.auth(self.account('photo@example.com'))
+        image_bytes = io.BytesIO()
+        Image.new('RGB', (32, 24), color='red').save(image_bytes, format='PNG')
+        payload = {
+            'category': 'housing', 'sub': 'apts-housing', 'district': '大安區',
+            'title': 'Photo listing', 'description': 'A valid image is attached',
+            'cover_image': SimpleUploadedFile(
+                'cover.png', image_bytes.getvalue(), content_type='image/png'
+            ),
+        }
+        response = self.client.post('/api/listings/', payload, format='multipart')
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertTrue(response.data['cover_image'])
+
+        listing = Listing.objects.get(pk=response.data['id'])
+        self.addCleanup(lambda: listing.cover_image.delete(save=False))
+        image_response = self.client.get(urlsplit(response.data['cover_image']).path)
+        try:
+            self.assertEqual(image_response.status_code, 200)
+            self.assertEqual(image_response['Content-Type'], 'image/jpeg')
+        finally:
+            image_response.close()
