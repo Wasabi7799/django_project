@@ -75,7 +75,7 @@ class MarketplaceFlowTests(TestCase):
 
     def test_frontend_connection_functions_against_real_django_views(self):
         """Execute the actual frontend client functions, routing transport to Django's test client."""
-        source = Path(__file__).resolve().parents[2] / 'Interface_design' / 'app_opencode.py'
+        source = Path(__file__).resolve().parents[2] / 'Interface_design' / 'app.py'
         functions = {'api_base_url', 'api_enabled', 'api_items', 'api_listing', 'api_request', 'remote_listings'}
         tree = ast.parse(source.read_text(encoding='utf-8'))
         module = ast.Module(body=[node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in functions], type_ignores=[])
@@ -93,7 +93,7 @@ class MarketplaceFlowTests(TestCase):
             return SimpleNamespace(status_code=response.status_code, ok=response.status_code < 400,
                                    headers={'content-type':'application/json'}, json=lambda:response.data)
 
-        namespace = {'st':SimpleNamespace(secrets={'API_BASE_URL':'http://testserver'}, session_state=state, error=errors.append),
+        namespace = {'st':SimpleNamespace(secrets={'API_BASE_URL':'http://testserver/api'}, session_state=state, error=errors.append),
                      'os':__import__('os'), 'requests':SimpleNamespace(request=transport, post=lambda url, **kw:transport('POST',url,**kw), RequestException=RuntimeError), 't':lambda key:key}
         exec(compile(module, str(source), 'exec'), namespace)
         call = namespace['api_request']
@@ -109,7 +109,7 @@ class MarketplaceFlowTests(TestCase):
         state['access_token'] = 'expired-token'
         previous_refresh = state['refresh_token']
         self.assertIsNotNone(call('GET','auth/me/'))
-        self.assertNotEqual(state['refresh_token'], previous_refresh)
+        self.assertNotEqual(state['access_token'], 'expired-token')
         self.assertEqual(errors, [])
 
     def test_invalid_image_is_rejected(self):

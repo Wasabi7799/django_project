@@ -137,3 +137,71 @@ class Feedback(models.Model):
             models.Index(fields=['user', 'created_at']),
             models.Index(fields=['status', 'created_at']),
         ]
+
+
+class UIEvent(models.Model):
+    """A single recorded user interaction.
+
+    The event_id is the idempotency key: replaying the same event must not
+    create a second row. ``seq`` is ordered per ``session_id`` but is not
+    globally unique because the browser timer and the Streamlit session can
+    both emit events.
+    """
+
+    event_id = models.UUIDField(unique=True, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL
+    )
+    session_id = models.CharField(max_length=64, db_index=True)
+    seq = models.PositiveIntegerField()
+    event_type = models.CharField(max_length=32, db_index=True)
+    page_id = models.CharField(max_length=64, blank=True, db_index=True)
+    target_id = models.CharField(max_length=64, blank=True)
+    occurred_at = models.DateTimeField()
+    ui_version = models.CharField(max_length=32, blank=True)
+    test_phase = models.CharField(max_length=32, blank=True)
+    data = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-occurred_at', '-id']
+        indexes = [
+            models.Index(fields=['event_type', 'occurred_at']),
+            models.Index(fields=['page_id', 'occurred_at']),
+            models.Index(fields=['session_id', 'seq']),
+        ]
+
+    def __str__(self):
+        return f'{self.event_type} / {self.page_id} / {self.session_id}'
+
+
+class PageFeedback(models.Model):
+    """Like/dislike plus optional comment for a specific page."""
+
+    class Rating(models.TextChoices):
+        LIKE = 'like', 'Like'
+        DISLIKE = 'dislike', 'Dislike'
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL
+    )
+    session_id = models.CharField(max_length=64, blank=True, db_index=True)
+    page_id = models.CharField(max_length=100, db_index=True)
+    rating = models.CharField(max_length=10, choices=Rating.choices)
+    comment = models.TextField(max_length=2000)
+    name = models.CharField(max_length=60, blank=True)
+    group_number = models.PositiveSmallIntegerField(
+        null=True, blank=True,
+        validators=[MinValueValidator(1), MaxValueValidator(99)],
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        indexes = [
+            models.Index(fields=['page_id', 'created_at']),
+            models.Index(fields=['rating', 'created_at']),
+        ]
+
+    def __str__(self):
+        return f'{self.page_id} - {self.rating}'

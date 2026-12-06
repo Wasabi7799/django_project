@@ -292,8 +292,10 @@ class ListingImage(models.Model):
   - 靜態 `catalog.json` 只作為 `seed_catalog` 的種子資料或 fallback，不再是 API 真實來源。
   - 確保 `seed_catalog` 執行後 `missing_after` 全部為 0。
 
-- [x] **Feedback model + API（2026-12-04 已完成）**
+- [x] **Feedback model + API（2026-12-04 已完成並套用）**
   - 已新增 `Feedback` model、`0004_feedback` migration、serializer、view、url、Admin。
+  - `0004_feedback` 已套用；`audit_schema` 显示 `issues: []`。
+  - 直接 POST `/api/feedback/` 已驗證回傳 201，測試資料已 rollback。
   - `POST /api/feedback/`：允許匿名送出，驗證 rating 1–10、feedback_type、content 長度，並套用 throttle。
   - `GET /api/feedback/`：一般使用者只能讀自己的回饋；staff 可讀全部。
   - 已補測試：匿名送出、rating/type 驗證、匿名不可列表、一般使用者不可讀他人回饋。

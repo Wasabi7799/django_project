@@ -1,10 +1,16 @@
 from datetime import datetime, timezone
+import unittest
 
+from django.conf import settings
 from django.db import connection, models
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TransactionTestCase
 
 
+@unittest.skipIf(
+    settings.MIGRATION_MODULES.get('marketplace') is None,
+    'Migration tests need real migration modules; config.schema_test_settings disables them.',
+)
 class ProfileCreatedAtMigrationTests(TransactionTestCase):
     old_target = [('marketplace', '0001_initial')]
     new_target = [('marketplace', '0002_userprofile_created_at')]

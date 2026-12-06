@@ -8,10 +8,16 @@ from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from rest_framework import serializers
 
-from .models import Category, District, Feedback, Listing, UserProfile
+from .models import Category, District, Feedback, Listing, PageFeedback, UIEvent, UserProfile
 
 CATALOG = json.loads(Path(__file__).with_name('catalog.json').read_text(encoding='utf-8'))
 User = get_user_model()
+
+UI_EVENT_TYPES = {
+    'page_view', 'page_duration', 'nav_click', 'button_click', 'search',
+    'filter_change', 'favorite', 'message', 'report', 'page_feedback',
+    'login', 'register', 'post_listing', 'form_submit',
+}
 
 
 def user_data(user):
@@ -26,6 +32,54 @@ class FeedbackSerializer(serializers.ModelSerializer):
         fields = ['id', 'name', 'student_id', 'group_number', 'feedback_type',
                   'rating', 'content', 'status', 'created_at']
         read_only_fields = ['id', 'status', 'created_at']
+
+
+class PageFeedbackSerializer(serializers.ModelSerializer):
+    session_id = serializers.CharField(max_length=64, required=False, allow_blank=True, write_only=True)
+    page_id = serializers.CharField(max_length=100, allow_blank=False)
+    comment = serializers.CharField(max_length=2000, allow_blank=False, trim_whitespace=True)
+    group_number = serializers.IntegerField(min_value=1, max_value=99, required=False, allow_null=True)
+
+    class Meta:
+        model = PageFeedback
+        fields = ['id', 'page_id', 'rating', 'comment', 'name', 'group_number',
+                  'session_id', 'created_at']
+        read_only_fields = ['id', 'created_at']
+
+    def validate_page_id(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError('Page id is required.')
+        return value[:100]
+
+    def validate_comment(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError('Comment is required.')
+        return value
+
+
+class UIEventSerializer(serializers.ModelSerializer):
+    event_id = serializers.UUIDField()
+    session_id = serializers.CharField(max_length=64, allow_blank=False)
+    event_type = serializers.CharField(max_length=32)
+    page_id = serializers.CharField(max_length=64, allow_blank=False)
+    data = serializers.JSONField(required=False)
+
+    class Meta:
+        model = UIEvent
+        fields = ['event_id', 'session_id', 'seq', 'event_type', 'page_id',
+                  'target_id', 'occurred_at', 'ui_version', 'test_phase', 'data']
+
+    def validate_event_type(self, value):
+        if value not in UI_EVENT_TYPES:
+            raise serializers.ValidationError(f'Unknown event type: {value}')
+        return value
+
+    def validate_data(self, value):
+        if not isinstance(value, dict):
+            raise serializers.ValidationError('Data must be a JSON object.')
+        return value
 
 
 class ListingSerializer(serializers.ModelSerializer):

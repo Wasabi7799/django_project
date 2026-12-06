@@ -3,9 +3,10 @@ from datetime import timedelta
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
-from django.db import transaction
-from django.db.models import Q, F
+from django.db import IntegrityError, transaction
+from django.db.models import Q, F, Count
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
@@ -17,8 +18,10 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from announcements.models import Announcement
-from .models import Listing, Favorite, Message, Notification, Report, BrowsingHistory, Feedback, UserProfile
-from .serializers import CATALOG, FeedbackSerializer, ListingSerializer, user_data
+from .models import (Listing, Favorite, Message, Notification, Report,
+                     BrowsingHistory, Feedback, PageFeedback, UIEvent, UserProfile)
+from .serializers import (CATALOG, FeedbackSerializer, ListingSerializer,
+                          PageFeedbackSerializer, UIEventSerializer, user_data)
 
 
 def tokens(user):
@@ -241,6 +244,225 @@ class FeedbackView(APIView):
         if not request.user.is_staff:
             rows = rows.filter(user=request.user)
         return Response(FeedbackSerializer(rows[:100], many=True).data)
+
+
+class PageFeedbackView(APIView):
+    """Week 11: like/dislike plus a comment for a page. Anonymous POST allowed."""
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'feedback'
+
+    def get_permissions(self):
+        return [AllowAny()] if self.request.method == 'POST' else [IsAuthenticated()]
+
+    def post(self, request):
+        serializer = PageFeedbackSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        feedback = serializer.save(
+            user=request.user if request.user.is_authenticated else None
+        )
+        return Response(PageFeedbackSerializer(feedback).data, status=201)
+
+    def get(self, request):
+        rows = PageFeedback.objects.all()
+        if not request.user.is_staff:
+            rows = rows.filter(user=request.user)
+        return Response(PageFeedbackSerializer(rows[:100], many=True).data)
+
+
+class EventIngestView(APIView):
+    """Week 11: accept single events or a batch, deduplicated by event_id."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'events'
+
+    MAX_BATCH = 100
+
+    def post(self, request):
+        payload = request.data
+        if isinstance(payload, dict) and 'events' in payload:
+            items = payload['events']
+        elif isinstance(payload, (list, tuple)):
+            items = list(payload)
+        elif isinstance(payload, dict):
+            items = [payload]
+        else:
+            return Response(
+                {'success': False, 'message': 'Expected an object or a list of events.'},
+                status=400,
+            )
+        if not isinstance(items, list):
+            return Response(
+                {'success': False, 'message': 'events must be a list.'}, status=400
+            )
+        if not items:
+            return Response({'success': True, 'created': 0, 'duplicates': 0, 'ids': []})
+        if len(items) > self.MAX_BATCH:
+            return Response(
+                {'success': False, 'message': f'A batch can contain at most {self.MAX_BATCH} events.'},
+                status=400,
+            )
+
+        user = request.user if request.user.is_authenticated else None
+        created_ids = []
+        duplicates = 0
+        errors = []
+        for index, item in enumerate(items):
+            if not isinstance(item, dict):
+                errors.append({'index': index, 'detail': 'Event must be an object.'})
+                continue
+            serializer = UIEventSerializer(data=item)
+            if not serializer.is_valid():
+                errors.append({'index': index, 'errors': serializer.errors})
+                continue
+            values = dict(serializer.validated_data)
+            event_id = values.pop('event_id')
+            defaults = {**values, 'user': user}
+            try:
+                obj, was_created = UIEvent.objects.get_or_create(
+                    event_id=event_id, defaults=defaults
+                )
+            except IntegrityError:
+                duplicates += 1
+                continue
+            if was_created:
+                created_ids.append(obj.pk)
+            else:
+                duplicates += 1
+
+        if errors and not created_ids and not duplicates:
+            return Response(
+                {'success': False, 'created': 0, 'duplicates': 0, 'ids': [],
+                 'errors': errors},
+                status=400,
+            )
+        return Response({
+            'success': True,
+            'created': len(created_ids),
+            'duplicates': duplicates,
+            'ids': created_ids,
+            'errors': errors,
+        })
+
+
+class AnalyticsSummaryView(APIView):
+    """Aggregate event and feedback statistics for the Streamlit dashboard."""
+
+    permission_classes = [AllowAny]
+    MAX_VISIBLE_MS = 30 * 60 * 1000
+
+    def get(self, request):
+        raw_from = request.query_params.get('from')
+        raw_to = request.query_params.get('to')
+        date_from = parse_date(raw_from) if raw_from else None
+        date_to = parse_date(raw_to) if raw_to else None
+        if (raw_from and date_from is None) or (raw_to and date_to is None):
+            return Response({'detail': 'Use ISO dates (YYYY-MM-DD).'}, status=400)
+        if date_from and date_to and date_from > date_to:
+            return Response({'detail': 'from must be earlier than to.'}, status=400)
+
+        events = UIEvent.objects.all()
+        feedback = PageFeedback.objects.all()
+        if date_from:
+            events = events.filter(occurred_at__date__gte=date_from)
+            feedback = feedback.filter(created_at__date__gte=date_from)
+        if date_to:
+            events = events.filter(occurred_at__date__lte=date_to)
+            feedback = feedback.filter(created_at__date__lte=date_to)
+
+        events_by_type = list(
+            events.values('event_type')
+            .annotate(count=Count('id'))
+            .order_by('-count', 'event_type')
+        )
+
+        pages = {}
+        total_duration_ms = 0
+        total_duration_samples = 0
+        for row in events.values('page_id', 'event_type', 'data'):
+            page_id = row['page_id'] or '(unknown)'
+            entry = pages.setdefault(page_id, {
+                'events': 0, 'page_views': 0,
+                'duration_total_ms': 0, 'duration_samples': 0,
+            })
+            if row['event_type'] != 'page_duration':
+                entry['events'] += 1
+            if row['event_type'] == 'page_view':
+                entry['page_views'] += 1
+            if row['event_type'] == 'page_duration':
+                payload = row.get('data') or {}
+                try:
+                    visible_ms = int(payload.get('visible_ms'))
+                except (TypeError, ValueError):
+                    visible_ms = None
+                if visible_ms is not None and 0 <= visible_ms <= self.MAX_VISIBLE_MS:
+                    entry['duration_total_ms'] += visible_ms
+                    entry['duration_samples'] += 1
+                    total_duration_ms += visible_ms
+                    total_duration_samples += 1
+
+        page_rows = []
+        for page_id, entry in pages.items():
+            samples = entry['duration_samples']
+            page_rows.append({
+                'page_id': page_id,
+                'events': entry['events'],
+                'page_views': entry['page_views'],
+                'avg_visible_seconds': (
+                    round(entry['duration_total_ms'] / samples / 1000, 1)
+                    if samples else 0
+                ),
+                'duration_samples': samples,
+            })
+        page_rows.sort(key=lambda item: (-item['events'], item['page_id']))
+
+        feedback_rows = list(
+            feedback.values('page_id')
+            .annotate(
+                like=Count('id', filter=Q(rating='like')),
+                dislike=Count('id', filter=Q(rating='dislike')),
+            )
+            .order_by('-like', 'page_id')
+        )
+        feedback_rows = [
+            {'page_id': row['page_id'], 'like': row['like'], 'dislike': row['dislike']}
+            for row in feedback_rows
+        ]
+
+        likes = feedback.filter(rating='like').count()
+        dislikes = feedback.filter(rating='dislike').count()
+        return Response({
+            'range': {'from': raw_from, 'to': raw_to},
+            'generated_at': timezone.now().isoformat(),
+            'totals': {
+                'events': events.count(),
+                'sessions': events.values('session_id').distinct().count(),
+                'page_views': events.filter(event_type='page_view').count(),
+                'feedback': feedback.count(),
+                'likes': likes,
+                'dislikes': dislikes,
+                'avg_visible_seconds': (
+                    round(total_duration_ms / total_duration_samples / 1000, 1)
+                    if total_duration_samples else 0
+                ),
+            },
+            'events_by_type': events_by_type,
+            'pages': page_rows,
+            'feedback_by_page': feedback_rows,
+        })
+
+
+class AnalyticsCommentsView(APIView):
+    """Staff-only raw page feedback for report evidence."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if not request.user.is_staff:
+            raise PermissionDenied('Staff only.')
+        rows = PageFeedback.objects.order_by('-created_at')[:100]
+        return Response(PageFeedbackSerializer(rows, many=True).data)
 
 
 class CatalogView(APIView):
