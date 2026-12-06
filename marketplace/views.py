@@ -349,10 +349,13 @@ class EventIngestView(APIView):
 class AnalyticsSummaryView(APIView):
     """Aggregate event and feedback statistics for the Streamlit dashboard."""
 
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
     MAX_VISIBLE_MS = 30 * 60 * 1000
 
     def get(self, request):
+        if (getattr(request.user, 'email', '') or '').strip().casefold() != 'test@gmail.com':
+            raise PermissionDenied('Usage analytics is available only to the test@gmail.com account.')
+
         raw_from = request.query_params.get('from')
         raw_to = request.query_params.get('to')
         date_from = parse_date(raw_from) if raw_from else None

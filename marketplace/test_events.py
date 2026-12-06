@@ -163,6 +163,10 @@ class PageFeedbackApiTests(TestCase):
 class AnalyticsSummaryApiTests(TestCase):
     def setUp(self):
         self.client = APIClient()
+        analytics_user = get_user_model().objects.create_user(
+            'analytics-user', email='test@gmail.com', password='test-password'
+        )
+        self.client.force_authenticate(user=analytics_user)
         self.base = datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc)
 
         def make(event_type, page_id, seq, data=None, occurred_at=None):
@@ -244,7 +248,22 @@ class AnalyticsSummaryApiTests(TestCase):
             400,
         )
 
+    def test_summary_requires_the_designated_account(self):
+        self.client.force_authenticate(user=None)
+        self.assertEqual(self.client.get('/api/analytics/summary/').status_code, 401)
+
+        other_user = get_user_model().objects.create_user(
+            'other-user', email='other@example.com', password='test-password'
+        )
+        self.client.force_authenticate(user=other_user)
+        self.assertEqual(self.client.get('/api/analytics/summary/').status_code, 403)
+
+        analytics_user = get_user_model().objects.get(email='test@gmail.com')
+        self.client.force_authenticate(user=analytics_user)
+        self.assertEqual(self.client.get('/api/analytics/summary/').status_code, 200)
+
     def test_comments_endpoint_requires_staff(self):
+        self.client.force_authenticate(user=None)
         self.assertEqual(self.client.get('/api/analytics/comments/').status_code, 401)
         user = get_user_model().objects.create_user('plain@example.com', password='x')
         self.client.force_authenticate(user=user)
