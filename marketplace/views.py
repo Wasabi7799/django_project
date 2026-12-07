@@ -135,7 +135,17 @@ class ListingViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer): serializer.save(seller=self.request.user)
     def perform_update(self, serializer):
         self.own(serializer.instance)
-        serializer.save()
+        old_cover = serializer.instance.cover_image
+        remove_cover = str(self.request.data.get('remove_cover_image', '')).casefold() in {'1', 'true', 'yes', 'on'}
+        listing = serializer.save()
+        if remove_cover:
+            if listing.cover_image:
+                listing.cover_image.delete(save=False)
+            listing.cover_image = None
+            listing.image_url = ''
+            listing.save(update_fields=['cover_image', 'image_url', 'updated_at'])
+        elif old_cover and old_cover.name != getattr(listing.cover_image, 'name', None):
+            old_cover.delete(save=False)
     def perform_destroy(self, instance):
         self.own(instance)
         instance.delete()
