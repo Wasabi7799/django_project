@@ -111,7 +111,7 @@ python manage.py showmigrations marketplace
 反向遷移刻意保留資料庫欄位，避免刪除歷史時間。此次修正僅在隔離 SQLite 上驗證，
 尚未代為對正式 PostgreSQL 執行遷移或註冊測試。
 
-- 單張封面上限 5MB，後端驗證影像內容並重新編碼。Render 的本機 media 不保證跨部署保留；正式上傳需持久磁碟或物件儲存。DEBUG=False 時需額外提供 media 服務。
+- 單張封面上限 5MB，後端驗證影像內容並重新編碼。Render 預設檔案系統是暫存的；要保留上傳圖片，請在 Render 為付費 Web Service 掛載持久磁碟（例如 `/var/data`），並設定環境變數 `MEDIA_ROOT=/var/data/media`。Free Web Service 不支援持久磁碟。程式已依 `MEDIA_ROOT` 寫入檔案，且 `DEBUG=False` 時會提供 media 路由。已從暫存磁碟遺失的圖片無法由資料庫路徑還原，需重新上傳或從備份復原。
 - 註冊、登入可用；Email 驗證與忘記密碼尚待郵件服務設定。前端不宣稱已寄驗證信。
 - 本次沒有推送 GitHub、部署 Render 或對正式 PostgreSQL 套用遷移；上線需要部署上述成果。
 - Streamlit 視覺載入檢查在本環境未完成；五組通過的測試屬於後端與前端連線合約測試，不等同瀏覽器端到端驗收。

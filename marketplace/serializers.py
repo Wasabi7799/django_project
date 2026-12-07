@@ -105,7 +105,9 @@ class ListingSerializer(serializers.ModelSerializer):
         data = super().to_representation(instance)
         data.update(category=instance.category.slug, sub=instance.subcategory.slug,
                     district=instance.district.name_zh, price=int(instance.price) if instance.price is not None else None)
-        if not data.get('cover_image'):
+        if instance.cover_image and not instance.cover_image.storage.exists(instance.cover_image.name):
+            data['cover_image'] = instance.image_url or None
+        elif not data.get('cover_image'):
             data['cover_image'] = instance.image_url or None
         return data
 
